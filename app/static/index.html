@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign Language Translator</title>
+  <!-- PWA -->
+  <link rel="manifest" href="/static/manifest.json" />
+  <meta name="theme-color" content="#6c63ff" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" />
+  <!-- Styles -->
+  <link rel="stylesheet" href="/static/css/style.css" />
+  <!-- Chart.js for confidence sparkline -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body data-font="md">
+
+<!-- ── Header ─────────────────────────────────────────────────────────────── -->
+<header>
+  <div class="logo">
+    <div class="logo-icon">🤟</div>
+    Sign Language Translator
+  </div>
+
+  <div class="header-center">
+    <div id="fpsLatency" class="fps-badge" title="FPS · WebSocket latency">-- FPS · --ms</div>
+  </div>
+
+  <div class="header-right">
+    <button id="flipCamBtn"   class="icon-btn" title="Flip camera (front/back)">🔄</button>
+    <button id="fontSmBtn"    class="icon-btn" title="Smaller text (−)">A−</button>
+    <button id="fontLgBtn"    class="icon-btn" title="Larger text (+)">A+</button>
+    <button id="themeBtn"     class="icon-btn" title="Toggle theme (T)">🌙</button>
+    <button id="shortcutsBtn" class="icon-btn" title="Keyboard shortcuts (?)">⌨</button>
+    <div id="streakBadge" class="streak-badge" title="Prediction streak">🔥 0</div>
+    <div id="handsBadge"  class="hands-badge">🖐 <span id="handsCount">0</span> hand(s)</div>
+    <div id="statusBadge" class="status-badge">
+      <span class="dot"></span>
+      <span id="statusText">Idle</span>
+    </div>
+  </div>
+</header>
+
+<!-- ── Main layout ────────────────────────────────────────────────────────── -->
+<main>
+
+  <!-- Left panel ─────────────────────────────────────────────────────────── -->
+  <div class="webcam-panel">
+
+    <!-- Video feed -->
+    <div class="video-wrapper" id="videoWrapper">
+      <video id="videoEl" autoplay playsinline style="display:none;"></video>
+      <canvas id="overlayCanvas"></canvas>
+      <canvas id="captureCanvas"></canvas>
+      <div class="video-placeholder" id="placeholder">
+        <div class="cam-icon">📷</div>
+        <p>Click <strong>Start Camera</strong> to begin</p>
+        <p style="font-size:.8rem;color:var(--text-dim);">Keep hand well-lit and centred in frame</p>
+      </div>
+      <div class="corner-label">● LIVE</div>
+      <div class="boundary-flash" id="boundaryFlash"></div>
+    </div>
+
+    <!-- Controls -->
+    <div class="controls">
+      <button class="btn btn-primary"  id="startBtn">▶ Start Camera</button>
+      <button class="btn btn-danger"   id="stopBtn" disabled>■ Stop</button>
+      <div class="toggle-row">
+        <label for="speakToggle">🔊 Speak</label>
+        <label class="toggle">
+          <input type="checkbox" id="speakToggle" checked />
+          <span class="slider"></span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Sentence builder -->
+    <div class="card sentence-card">
+      <div class="card-title">📝 Sentence Builder</div>
+      <div class="sentence-bar">
+        <div id="sentenceOutput"></div>
+      </div>
+      <div class="sentence-actions">
+        <button class="btn btn-secondary" id="clearBtn"         style="font-size:.76rem;padding:5px 12px;">🗑 Clear</button>
+        <button class="btn btn-secondary" id="backspaceBtn"     style="font-size:.76rem;padding:5px 12px;">⌫ Back</button>
+        <button class="btn btn-secondary" id="copyBtn"          style="font-size:.76rem;padding:5px 12px;">📋 Copy</button>
+        <button class="btn btn-secondary" id="saveHistoryBtn"   style="font-size:.76rem;padding:5px 12px;">💾 Save</button>
+        <button class="btn btn-success"   id="downloadAudioBtn" style="font-size:.76rem;padding:5px 12px;">⬇ MP3</button>
+        <button class="btn btn-warn"      id="spellBtn"         style="font-size:.76rem;padding:5px 12px;">✨ Spell</button>
+        <button class="btn btn-secondary" id="ngramBtn"         style="font-size:.76rem;padding:5px 12px;">🔤 N-gram</button>
+      </div>
+
+      <!-- Word suggestions chips -->
+      <div id="spellArea" style="margin-top:10px;display:none;">
+        <div class="spell-label">Suggestions — click to replace last word:</div>
+        <div class="spell-suggestions" id="spellSuggestions"></div>
+      </div>
+
+      <p style="font-size:.72rem;color:var(--text-dim);margin-top:10px;">
+        Letters concatenate; word signs add a space.
+        A <strong>1.5 s pause</strong> inserts a word boundary automatically.
+        <kbd>Space</kbd> pause/resume &nbsp;·&nbsp; <kbd>C</kbd> copy &nbsp;·&nbsp; <kbd>?</kbd> shortcuts
+      </p>
+    </div>
+
+    <!-- Sentence history -->
+    <div class="card history-card">
+      <div class="card-title history-title">
+        <span>📜 Sentence History</span>
+        <div class="history-actions">
+          <button class="btn btn-secondary" id="downloadHistoryBtn" style="font-size:.7rem;padding:3px 9px;">⬇ .txt</button>
+          <button class="btn btn-secondary" id="clearHistoryBtn"    style="font-size:.7rem;padding:3px 9px;">🗑</button>
+        </div>
+      </div>
+      <div class="history-log" id="historyLog">
+        <div class="history-empty">No sentences saved yet.</div>
+      </div>
+    </div>
+
+    <!-- Model info -->
+    <div id="modelAccuracy">Loading model info…</div>
+
+  </div><!-- /webcam-panel -->
+
+  <!-- Right sidebar ──────────────────────────────────────────────────────── -->
+  <div class="sidebar">
+
+    <!-- Prediction + confidence chart -->
+    <div class="card">
+      <div class="card-title">🔍 Prediction</div>
+      <div id="predLabel" class="prediction-label no-hand">—</div>
+
+      <div class="conf-bar-wrap">
+        <div class="conf-label">
+          <span>Confidence</span>
+          <span id="confPct">—</span>
+        </div>
+        <div class="conf-bar"><div class="conf-bar-fill" id="confFill"></div></div>
+      </div>
+
+      <div class="chart-wrap">
+        <canvas id="confChart"></canvas>
+      </div>
+
+      <div class="card-title" style="margin-top:14px;">Top 3 Candidates</div>
+      <div class="top3-list" id="top3List"></div>
+    </div>
+
+    <!-- Practice Mode: Quiz + Tutorial -->
+    <div class="card">
+      <div class="card-title">🎮 Practice Mode</div>
+      <div class="practice-row">
+        <button class="btn btn-primary"   id="quizBtn"     style="flex:1;font-size:.78rem;">🎯 Quiz</button>
+        <button class="btn btn-secondary" id="tutorialBtn" style="flex:1;font-size:.78rem;">📚 Tutorial</button>
+      </div>
+
+      <div id="quizPanel" style="display:none;margin-top:12px;">
+        <div class="practice-label">Show this sign:</div>
+        <div class="quiz-target" id="quizTarget">—</div>
+        <div class="quiz-stats">
+          Score: <strong id="quizScore">0</strong> &nbsp;·&nbsp;
+          Streak: <strong id="quizStreak">0</strong> &nbsp;·&nbsp;
+          Best: <strong id="quizBest">0</strong>
+        </div>
+        <div class="quiz-feedback" id="quizFeedback"></div>
+      </div>
+
+      <div id="tutorialPanel" style="display:none;margin-top:12px;">
+        <div class="practice-label">Perform this sign:</div>
+        <div class="tutorial-sign" id="tutorialSign">—</div>
+        <div class="tutorial-desc" id="tutorialDesc" style="font-size:.78rem;color:var(--text-dim);margin:6px 0;line-height:1.5;"></div>
+        <div class="tutorial-footer">
+          <div class="tutorial-bar"><div id="tutorialFill" style="width:0%;"></div></div>
+          <span id="tutorialStep" style="font-size:.72rem;color:var(--text-dim);">0 / 51</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Sign reference -->
+    <div class="card" id="refCard">
+      <div class="card-title">📖 Sign Reference</div>
+      <span class="ref-emoji" id="refEmoji">🤚</span>
+      <div class="ref-desc"  id="refDesc">Hold up a sign to see its description here.</div>
+      <span class="ref-category" id="refCategory"></span>
+    </div>
+
+    <!-- Sign dictionary -->
+    <div class="card">
+      <div class="card-title">📚 Supported Signs (51)</div>
+      <div class="dict-scroll">
+        <div class="dict-grid" id="dictGrid"></div>
+      </div>
+    </div>
+
+    <!-- Admin -->
+    <div class="card">
+      <div class="card-title">⚙ Admin</div>
+      <div class="admin-row">
+        <button class="btn btn-secondary" id="downloadBtn">⬇ Dataset</button>
+        <button class="btn btn-secondary" id="trainBtn">🧠 Train</button>
+      </div>
+      <div id="adminLog"></div>
+      <p style="font-size:.7rem;color:var(--text-dim);margin-top:7px;">
+        Dataset: downloads 50+ sign images. Train: extracts landmarks + trains RF/MLP/SVM.
+      </p>
+    </div>
+
+  </div><!-- /sidebar -->
+
+</main>
+
+<footer>
+  Sign Language Translator v3.0 &nbsp;·&nbsp; MediaPipe + ML &nbsp;·&nbsp;
+  51 ASL Signs &nbsp;·&nbsp; PWA Ready &nbsp;·&nbsp; Quiz &amp; Tutorial &nbsp;·&nbsp; Prometheus Metrics
+</footer>
+
+<!-- ── Keyboard Shortcuts Modal ────────────────────────────────────────────── -->
+<div id="shortcutsModal" class="modal-overlay" style="display:none;" role="dialog" aria-modal="true">
+  <div class="modal-box">
+    <div class="modal-title">⌨ Keyboard Shortcuts</div>
+    <div class="shortcuts-grid">
+      <div class="shortcut-item"><kbd>Space</kbd><span>Pause / Resume camera</span></div>
+      <div class="shortcut-item"><kbd>?</kbd><span>Show / hide shortcuts</span></div>
+      <div class="shortcut-item"><kbd>T</kbd><span>Toggle dark / light theme</span></div>
+      <div class="shortcut-item"><kbd>C</kbd><span>Copy sentence to clipboard</span></div>
+      <div class="shortcut-item"><kbd>S</kbd><span>Save sentence to history</span></div>
+      <div class="shortcut-item"><kbd>Q</kbd><span>Start / stop quiz mode</span></div>
+      <div class="shortcut-item"><kbd>U</kbd><span>Start / stop tutorial</span></div>
+      <div class="shortcut-item"><kbd>←</kbd><span>Backspace (delete last char)</span></div>
+      <div class="shortcut-item"><kbd>Esc</kbd><span>Close modals / stop modes</span></div>
+      <div class="shortcut-item"><kbd>+</kbd><span>Increase font size</span></div>
+      <div class="shortcut-item"><kbd>−</kbd><span>Decrease font size</span></div>
+    </div>
+    <button class="btn btn-secondary" id="closeShortcutsBtn" style="margin-top:16px;width:100%;">Close</button>
+  </div>
+</div>
+
+<script src="/static/js/app.js"></script>
+</body>
+</html>
